@@ -58,3 +58,26 @@ jobs:
       - run: gh release create "$TAG" build/LouisaWiFi.zip raycast/louisa-wifi.js --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # Adds LouisaWiFi-windows-{x64,arm64}.zip to the same release; the macOS updater only looks for LouisaWiFi.zip.
+  windows:
+    needs: release
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: windows/global.json
+      - run: dotnet test windows/LouisaWiFi.Windows.slnx --configuration Release
+      - shell: pwsh
+        run: |
+          $env:VERSION = $env:TAG.TrimStart('v')
+          ./windows/build.ps1
+          gh release upload $env:TAG windows/build/LouisaWiFi-windows-x64.zip windows/build/LouisaWiFi-windows-arm64.zip
+        env:
+          GH_TOKEN: ${{ github.token }}
