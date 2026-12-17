@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>LouisaWiFi</AssemblyName>
+    <RootNamespace>LouisaWiFi.Windows</RootNamespace>
+    <Version>0.1.0</Version>
+    <!-- Generated from app\AppIcon.png (16–256 px PNG frames); regenerate if that file changes. -->
+    <ApplicationIcon>AppIcon.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Shared with the macOS app; never copy these into windows\. -->
+    <EmbeddedResource Include="..\..\..\data\stores.json" LogicalName="stores.json" Link="stores.json" />
+    <EmbeddedResource Include="AppIcon.ico" LogicalName="AppIcon.ico" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ManagedNativeWifi" Version="3.1.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LouisaWiFi.Windows.Tests" />
+  </ItemGroup>
+
+</Project>
