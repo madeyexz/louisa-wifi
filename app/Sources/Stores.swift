@@ -18,10 +18,30 @@ struct Store: Codable {
 
 enum Stores {
     static let all: [Store] = {
-        guard let url = Bundle.main.url(forResource: "stores", withExtension: "json"),
-              let data = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([Store].self, from: data)) ?? []
+        #if APP_STORE
+        if let stores = decode(try? Data(contentsOf: cacheURL)) { return stores }
+        #endif
+        return decode(Bundle.main.url(forResource: "stores", withExtension: "json").flatMap { try? Data(contentsOf: $0) }) ?? []
     }()
+
+    private static func decode(_ data: Data?) -> [Store]? {
+        data.flatMap { try? JSONDecoder().decode([Store].self, from: $0) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    #if APP_STORE
+    private static let cacheURL = supportDir.appendingPathComponent("stores.json")
+
+    /// The App Store build can't update itself every week like the GitHub build does, so it
+    /// downloads the latest store list instead. It takes effect the next time the app opens.
+    static func refresh() {
+        let url = URL(string: "https://raw.githubusercontent.com/madeyexz/louisa-wifi/main/data/stores.json")!
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            guard let data, decode(data) != nil else { return }
+            try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
+            try? data.write(to: cacheURL)
+        }.resume()
+    }
+    #endif
 
     static func named(_ name: String) -> Store? { all.first { $0.name == name } }
 

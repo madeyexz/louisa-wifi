@@ -10,7 +10,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CWEventDelegate {
         Joiner.shared.onStatus = { [weak self] in self?.menu.update($0) }
         Notifier.setUp()
         Tracker.shared.start()
+        #if APP_STORE
+        Stores.refresh()
+        #else
         Updater.shared.start()
+        #endif
 
         Locator.shared.onChange = { Joiner.shared.autoConnect() }
         Locator.shared.start()
@@ -47,8 +51,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CWEventDelegate {
                 menu.showStats()
             case "show":
                 menu.showIcon()
+            #if !APP_STORE
             case "update":
                 if Updater.shared.available == nil { Updater.shared.check(manual: true) } else { Updater.shared.install() }
+            #endif
             default:
                 break
             }

@@ -1,3 +1,5 @@
+#if !APP_STORE
+// The sandboxed App Store build can't replace itself; the App Store updates it instead.
 import AppKit
 import Foundation
 
@@ -97,3 +99,4 @@ final class Updater {
         let browser_download_url: URL
     }
 }
+#endif

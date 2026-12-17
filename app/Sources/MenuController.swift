@@ -37,12 +37,14 @@ final class MenuController: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         if case .connecting = status {} else { update(Joiner.shared.currentStatus().orFailure(status)) }
         menu.removeAllItems()
+        #if !APP_STORE
         if let update = Updater.shared.available {
             let item = action("更新到 \(update.version)", #selector(installUpdate))
             item.attributedTitle = NSAttributedString(string: item.title, attributes: [.font: NSFont.menuFont(ofSize: 0).bold])
             menu.addItem(item)
             menu.addItem(.separator())
         }
+        #endif
         menu.addItem(disabled(status.text))
         if let passwords = passwordMenu() { menu.addItem(passwords) }
         menu.addItem(.separator())
@@ -91,7 +93,9 @@ final class MenuController: NSObject, NSMenuDelegate {
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
         menu.addItem(.separator())
+        #if !APP_STORE
         menu.addItem(action("檢查更新（目前 \(Updater.shared.current)）", #selector(checkForUpdates)))
+        #endif
         menu.addItem(NSMenuItem(title: "結束", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
@@ -205,9 +209,11 @@ final class MenuController: NSObject, NSMenuDelegate {
         statsWindow?.orderFrontRegardless()
     }
 
+    #if !APP_STORE
     @objc private func installUpdate() { Updater.shared.install() }
 
     @objc private func checkForUpdates() { Updater.shared.check(manual: true) }
+    #endif
 
     @objc private func connectNearest() { Joiner.shared.connectNearest() }
 
