@@ -128,7 +128,10 @@ public sealed class Connector
     /// A pause before any base station was chosen (e.g. mid-scan) holds back all auto-connect instead.
     private DateTimeOffset automaticPausedUntil = DateTimeOffset.MinValue;
     private DateTimeOffset quietUntil = DateTimeOffset.MinValue;
+    private DateTimeOffset nextScan;
     private DateTimeOffset? joiningSince;
+
+    internal bool WaitingToRescan => clock.GetUtcNow() < nextScan;
 
     public Connector(IWifi wifi, ILearnedStore learned, ISecretStore secrets, TimeProvider? clock = null)
     {
@@ -187,10 +190,10 @@ public sealed class Connector
             : "";
     }
 
-    /// A Louisa-like name, or a base station learned before whatever its name.
+    /// A similar name alone is only a scan suggestion, not evidence of a store visit.
     private bool OnLouisa([NotNullWhen(true)] WifiConnection? current) =>
         current is { Joining: false } &&
-        (LouisaNetwork.IsLouisa(current.Ssid) ||
+        (LouisaNetwork.IsStandard(current.Ssid) ||
          current.Bssid is not null && learned.All.ContainsKey(LearnedStore.Normalize(current.Bssid)));
 
     public const string NotConnected = "未連上路易莎 Wi-Fi。";
@@ -374,6 +377,7 @@ public sealed class Connector
             if (held) return null;
         }
         var current = wifi.Current;
+        if (manual || current is not null) nextScan = DateTimeOffset.MinValue;
         if (current is not { Joining: true }) joiningSince = null;
         if (OnLouisa(current))
             return CurrentLouisa(current);
@@ -390,6 +394,7 @@ public sealed class Connector
         }
         else if (current is not null && !leaveOther)
             return Report(WifiResult.KeepOther());
+        if (WaitingToRescan) return null;
         if (!wifi.CanReadBssid)
             return Report(WifiResult.Idle("Windows 未授權 Wi-Fi 定位資訊，請開啟定位設定或手動選店。"));
 
@@ -400,7 +405,10 @@ public sealed class Connector
             return Report(WifiResult.Idle("Windows 未授權 Wi-Fi 定位資訊，請開啟定位設定或手動選店。"));
         }
         if (ConnectionPlanner.Target(all, learned.All) is not { } target)
+        {
+            nextScan = clock.GetUtcNow().AddMinutes(1);
             return Report(WifiResult.NoLouisa());
+        }
         var scan = target.Scan;
         var names = scan.AccessPoints.Select(p => p.Ssid).Distinct().ToList();
         if (target.Tier == NetworkTier.LookAlike && !manual && !tryLookAlike)
@@ -575,7 +583,8 @@ public sealed class Connector
             // Our own join (Windows can't name the SSID while associating) is not the user joining another network.
             if (current.Joining && attempt.ProfileCaptured && (current.Ssid.Length == 0 || current.Ssid == attempt.Ssid))
                 return null;
-            if (attempt.Automatic)
+            // Never overwrite the active profile just because its name looks like Louisa.
+            if (attempt.Automatic || current.Ssid == attempt.Ssid)
                 return current.Joining ? JoiningResult(current) : Report(WifiResult.KeepOther());
             return null;
         }
@@ -584,7 +593,7 @@ public sealed class Connector
 
     private WifiResult ConnectedDuringAttempt(Attempt attempt, WifiConnection current)
     {
-        if (!attempt.ProfileCaptured) return CurrentLouisa(current);
+        if (!attempt.ProfileCaptured || current.Ssid != attempt.Ssid) return CurrentLouisa(current);
         attempt.Connected = true;
         // Windows joined by itself mid-attempt, so the store behind this link is unknown.
         return Report(WifiResult.Unrecognized(current.Ssid, current.Bssid is not null));
@@ -593,10 +602,21 @@ public sealed class Connector
     private void FinishAttempt(Attempt attempt)
     {
         if (!attempt.ProfileCaptured || attempt.Connected) return;
-        if (wifi.Current is { } current && OnLouisa(current))
-            ConnectedDuringAttempt(attempt, current);
-        else
+        try
+        {
+            if (wifi.Current is { Joining: false } current && current.Ssid == attempt.Ssid)
+            {
+                // A manual or opt-in join can finish before cancellation, even for an unlearned SSID.
+                if (OnLouisa(current)) ConnectedDuringAttempt(attempt, current);
+                return;
+            }
             wifi.RestoreLouisaProfile(attempt.Ssid, attempt.OriginalProfile);
+        }
+        catch (Exception error)
+        {
+            // Cleanup must not replace the connection result or cancellation. Never log profile XML.
+            Trace?.Invoke($"無法還原 Wi-Fi 設定：{error.GetType().Name}（0x{error.HResult:X8}）");
+        }
     }
 
     /// Already on an unknown Louisa base station: the user says which store it is, so remember it without reconnecting.

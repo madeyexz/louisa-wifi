@@ -27,7 +27,7 @@ public sealed class NativeWifiAdapter : IWifi
                     var joiningSsid = connection.Ssid.ToString();
                     var joining = connection.InterfaceState is
                         InterfaceState.Associating or InterfaceState.Discovering or InterfaceState.Authenticating;
-                    if (connection.InterfaceState != InterfaceState.Connected && LouisaNetwork.IsLouisa(joiningSsid))
+                    if (connection.InterfaceState != InterfaceState.Connected && LouisaNetwork.IsStandard(joiningSsid))
                         return null;
                     return new WifiConnection(joiningSsid, connection.Bssid.ToString(), joining);
                 }

@@ -94,7 +94,7 @@ sealed class TrayApp : ApplicationContext
         timer = new System.Windows.Forms.Timer { Interval = 15_000, Enabled = true };
         timer.Tick += (_, _) =>
         {
-            if (settled) return;
+            if (settled || connector.WaitingToRescan) return;
             RefreshIcon();
             QueueAutomatic();
         };

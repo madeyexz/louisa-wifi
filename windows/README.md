@@ -52,16 +52,16 @@ Start-Process "$dir\LouisaWiFi.exe"
 - 附近沒有路易莎 Wi-Fi 時，每次離線只通知一次，點通知開啟「搜尋門市」。
 - 都失敗時通知你手動選店，並對該基地台暫停 10 分鐘，與 Mac 版相同。
 - 「暫停這次嘗試」會停止嘗試、還原 Wi-Fi 設定，並暫停自動連線 10 分鐘；手動選店不受影響。
-- 已手動連上但還沒學過的基地台，會顯示「尚未辨識門市」；點它選店即可記住，不會重新連線。
+- 手動連上第 1 類網路時，若尚未記住基地台，會顯示「尚未辨識門市」。點通知選店即可記住，不會重新連線。名稱相似的網路只有在記住基地台後才會計入門市統計。
 - 不會切換已可上網的連線；Windows 正在連其他網路時只通知，點通知才會改連路易莎。
 
-App 會把要嘗試的密碼寫進 Windows 的 Wi-Fi 設定檔，失敗時還原；只支援 WPA3 的基地台會寫成 WPA3 設定檔。請只在你有權使用的網路上測試。
+App 會把要嘗試的密碼寫進 Windows 的 Wi-Fi 設定檔，連線失敗時嘗試還原。若還原失敗，App 會保留原本的連線結果，並將還原錯誤寫入記錄檔。只支援 WPA3 的基地台會寫成 WPA3 設定檔。請只在你有權使用的網路上測試。
 
 ## 定位權限
 
 較新的 Windows 沒有定位權限時，也不准掃描 Wi-Fi 基地台。App 平常只讀取權限狀態，只有在需要位置時才向 Windows 要求（「用定位找新門市」、「連線到最近的門市」）。
 
-Windows 會把讀取基地台記成一次位置存取，所以已辨識門市或連著其他 Wi-Fi 時，App 只在網路變動、睡眠喚醒或你操作選單時才重新確認；未連上或尚未辨識時每 15 秒檢查一次。權限不足時，需要掃描的選單項目會變灰，點了會說明原因；可從「定位權限設定…」調整。
+Windows 會把讀取基地台記成一次位置存取，所以已辨識門市或連著其他 Wi-Fi 時，App 只在網路變動、睡眠喚醒或你操作選單時才重新確認。未連上或尚未辨識時，App 通常每 15 秒檢查一次。若找不到路易莎 Wi-Fi，至少等 1 分鐘才會再自動掃描。手動連線不必等。權限不足時，需要掃描的選單項目會變灰，點了會說明原因；可從「定位權限設定…」調整。
 
 ## 命令列
 
@@ -113,10 +113,8 @@ powershell -ExecutionPolicy Bypass -File windows\build.ps1     # 打包 x64 與 
   - **Windows CI**：在 `windows-latest` 跑全部測試，並以 `build.ps1` 打包兩種架構（首次貢獻需先「Approve and run」）。
   - 測試以 `FakeWifi`、`FakeLocation` 取代硬體；直接呼叫 Wi-Fi 與定位 API 的只有 `Platform/`，已由貢獻者實測。
   - CI 的 Artifacts 有 `LouisaWiFi-windows`，可在 Windows 11 ARM 虛擬機（Parallels、UTM）執行 `-arm64` 版，但看不到實體 Wi-Fi。
-  - windows job 排在 Mac release 之後，失敗不影響 Mac 版發佈。
 - **已知限制**：arm64 只驗證到能建置；release job 與自動更新只在 fork 上跑過。
-- **待維護者決定**：合併後發版（Releases 才會有 Windows zip）、是否簽章；若暫不發佈 Windows 版，可先不合併 `release.yml` 的變更。
 
 ### 版本與發佈（維護者）
 
-Windows 與 Mac 共用同一個 tag：`release.yml` 以 tag 的版號呼叫 `build.ps1`，在同一個 release 附上兩種 Windows zip；每週的 `refresh-stores.yml` 發佈時也會一併產生。Mac 的自動更新只下載 `LouisaWiFi.zip`，不受影響。
+Windows 與 Mac 共用同一個 tag。`release.yml` 先以唯讀權限呼叫 `windows.yml`，依 tag 的版號測試並打包 x64 和 arm64。兩份 Windows zip 都備妥後，才和 Mac 版、Raycast 腳本一起發佈。若 Windows 建置失敗，兩個平台都不會發佈新版。每週的 `refresh-stores.yml` 也使用相同流程。

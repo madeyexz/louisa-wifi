@@ -43,6 +43,7 @@ public class AutoConnectTests
         public int Scans { get; private set; }
         public int Restores { get; private set; }
         public WifiProfileBackup? Restored { get; private set; }
+        public Exception? RestoreError { get; init; }
         public string? CapturedSsid { get; private set; }
         public string? RestoredSsid { get; private set; }
 
@@ -75,6 +76,7 @@ public class AutoConnectTests
         public void RestoreLouisaProfile(string ssid, WifiProfileBackup? original)
         {
             Restores++;
+            if (RestoreError is not null) throw RestoreError;
             RestoredSsid = ssid;
             Restored = original;
         }
@@ -276,6 +278,24 @@ public class AutoConnectTests
         Assert.Equal(["wrong", "good"], wifi.Tried.Select(item => item.Password));
         Assert.All(wifi.Tried, item => Assert.Equal("LOUISA COFFEE2", item.Ssid));
         Assert.Equal("信義新生", learned.All[LearnedStore.Normalize(Bssid)].StoreName);
+        Assert.Equal("信義新生", connector.CurrentStore());
+    }
+
+    [Fact]
+    public async Task UnlearnedLookAlikeIsNotAStoreVisitEvenWithExpandedSearch()
+    {
+        var wifi = new FakeWifi { Current = new WifiConnection("Louisa's iPhone", Bssid) };
+        var connector = new Connector(wifi, new MemoryLearned(), new MemorySecrets());
+
+        Assert.Null(connector.CurrentStore());
+        Assert.Equal(WifiResult.Idle(Connector.NotConnected), connector.CurrentStatus(null));
+        Assert.Equal(WifiResult.KeepOther(), await connector.AutoConnectAsync(null, [], tryLookAlike: true));
+        Assert.Equal(0, wifi.Scans);
+
+        wifi.Scan = new([new WifiAccessPoint(Bssid, -50, "Louisa's iPhone")]);
+        Assert.Equal(WifiResult.KeepOther(), await connector.ConnectAsync(StoreAt("附近", 25, "candidate")));
+        Assert.Empty(wifi.Tried);
+        Assert.Empty(connector.KnownStores());
     }
 
     [Fact]
@@ -359,6 +379,40 @@ public class AutoConnectTests
         Assert.Equal((WifiStatus.Idle, Suggestion.PickStore), (result?.Status, result?.Suggest));
         Assert.Equal(WifiResult.NoLouisaMessage, result?.Message);
         Assert.Empty(wifi.Tried);
+    }
+
+    [Fact]
+    public async Task EmptyScanDelaysOnlyAutomaticScansForOneMinute()
+    {
+        var clock = new Clock();
+        var wifi = new FakeWifi { Scan = new([]) };
+        var connector = new Connector(wifi, new MemoryLearned(), new MemorySecrets(), clock);
+
+        Assert.Equal(WifiResult.NoLouisa(), await connector.AutoConnectAsync(null, []));
+        clock.Now = start.AddMinutes(1).AddTicks(-1);
+        Assert.Null(await connector.AutoConnectAsync(null, []));
+        Assert.Equal(1, wifi.Scans);
+        clock.Now = start.AddMinutes(1);
+        Assert.Equal(WifiResult.NoLouisa(), await connector.AutoConnectAsync(null, []));
+        Assert.Equal(2, wifi.Scans);
+
+        wifi.Scan = new([new WifiAccessPoint(Bssid, -50)]);
+        wifi.SuccessPassword = "right";
+        var store = StoreAt("附近", 25, "right");
+        Assert.Equal(WifiResult.Connected(store.Name), await connector.ConnectNearestAsync(null, [store], [store]));
+        Assert.Equal(3, wifi.Scans);
+    }
+
+    [Fact]
+    public async Task NewConnectionIsRecognizedDuringScanBackoff()
+    {
+        var wifi = new FakeWifi { Scan = new([]) };
+        var connector = new Connector(wifi, new MemoryLearned(), new MemorySecrets(), new Clock());
+        await connector.AutoConnectAsync(null, []);
+
+        wifi.Current = new WifiConnection("Louisa", Bssid);
+        Assert.Equal(WifiResult.Unrecognized("Louisa"), await connector.AutoConnectAsync(null, []));
+        Assert.Equal(1, wifi.Scans);
     }
 
     [Fact]
@@ -610,6 +664,58 @@ public class AutoConnectTests
         Assert.Contains("尚未辨識門市", result?.Message);
         Assert.Single(wifi.Tried);
         Assert.Equal(0, wifi.Restores);
+    }
+
+    [Fact]
+    public async Task RestoreFailurePreservesTheConnectionResultAndLogsOnlySafeDetails()
+    {
+        var wifi = new FakeWifi { RestoreError = new InvalidOperationException("private profile data") };
+        var connector = new Connector(wifi, new MemoryLearned(), new MemorySecrets(), new Clock());
+        var trace = new List<string>();
+        connector.Trace += trace.Add;
+        var store = StoreAt("附近", 25, "wrong");
+
+        var result = await connector.AutoConnectAsync(null, [store], [store]);
+
+        Assert.Equal(WifiStatus.Failed, result?.Status);
+        Assert.True(result?.Snoozed);
+        Assert.Equal(Suggestion.PickStore, result?.Suggest);
+        Assert.Equal(1, wifi.Restores);
+        Assert.Contains(trace, line => line.Contains("無法還原 Wi-Fi 設定"));
+        Assert.DoesNotContain(trace, line => line.Contains("private profile data"));
+    }
+
+    [Fact]
+    public async Task RestoreFailureDoesNotReplaceTheOriginalException()
+    {
+        var failure = new TimeoutException();
+        var wifi = new FakeWifi
+        {
+            ConnectHandler = (_, _) => throw failure,
+            RestoreError = new InvalidOperationException()
+        };
+        var connector = new Connector(wifi, new MemoryLearned(), new MemorySecrets());
+
+        Assert.Same(failure, await Assert.ThrowsAsync<TimeoutException>(() =>
+            connector.ConnectAsync(StoreAt("附近", 25, "candidate"))));
+        Assert.Equal(1, wifi.Restores);
+    }
+
+    [Fact]
+    public async Task JoiningADifferentStoreNetworkRestoresTheFailedProfile()
+    {
+        var wifi = new FakeWifi();
+        wifi.ConnectHandler = (_, _) =>
+        {
+            wifi.Current = new WifiConnection("Louisa", Bssid);
+            return Task.FromResult(false);
+        };
+        var connector = new Connector(wifi, new MemoryLearned(), new MemorySecrets());
+
+        var result = await connector.ConnectAsync(StoreAt("附近", 25, "candidate"));
+
+        Assert.Equal(WifiResult.Unrecognized("Louisa"), result);
+        Assert.Equal("LouisaCoffee", wifi.RestoredSsid);
     }
 
     [Fact]
