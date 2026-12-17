@@ -6,6 +6,11 @@ on:
     paths: ["windows/**", "data/**", "app/AppIcon.png", ".github/workflows/windows.yml"]
   pull_request:
     paths: ["windows/**", "data/**", "app/AppIcon.png", ".github/workflows/windows.yml"]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -18,14 +23,23 @@ jobs:
         working-directory: windows
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: windows/global.json
       - run: dotnet test LouisaWiFi.Windows.slnx --configuration Release
-      # Same packaging as release.yml, so a Mac-only reviewer can see it pass and download the zips.
-      - run: ./build.ps1
-        shell: pwsh
+      - shell: pwsh
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ($env:TAG) { $env:VERSION = $env:TAG.TrimStart('v') }
+          ./build.ps1
       - uses: actions/upload-artifact@v7
         with:
           name: LouisaWiFi-windows
-          path: windows/build/*.zip
+          path: |
+            windows/build/LouisaWiFi-windows-x64.zip
+            windows/build/LouisaWiFi-windows-arm64.zip
+          if-no-files-found: error
